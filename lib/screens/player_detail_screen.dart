@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
@@ -45,8 +46,20 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
     super.initState();
     _item = widget.initialItem;
     _speed = widget.controller.defaultSpeed;
-    _player = Player();
-    _videoController = VideoController(_player);
+    final isAndroid = !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+    _player = Player(
+      configuration: const PlayerConfiguration(
+        logLevel: MPVLogLevel.error,
+      ),
+    );
+    _videoController = VideoController(
+      _player,
+      configuration: VideoControllerConfiguration(
+        // Avoid libmpv ff_mediacodec_surface_ref native SIGSEGV on Xiaomi/Android 13+
+        enableHardwareAcceleration: !isAndroid,
+        hwdec: isAndroid ? 'no' : null,
+      ),
+    );
 
     _completedSub = _player.stream.completed.listen((done) {
       if (done && mounted) {
@@ -110,6 +123,10 @@ class _PlayerDetailScreenState extends State<PlayerDetailScreen> {
       _episodeIndex = episodeIndex;
       _playerError = null;
     });
+
+    // Ensure AndroidVideoController has applied vo/hwdec before opening media.
+    await _videoController.platform.future;
+    if (!mounted) return;
 
     await _player.open(
       Media(

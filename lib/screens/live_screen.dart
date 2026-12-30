@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
@@ -20,35 +22,51 @@ class LiveScreen extends StatefulWidget {
 }
 
 class _LiveScreenState extends State<LiveScreen> {
-  late final Player _player;
-  late final VideoController _videoController;
+  Player? _player;
+  VideoController? _videoController;
+  StreamSubscription<String>? _errorSub;
 
   int _groupIndex = 0;
   LiveChannel? _activeChannel;
   int _streamIndex = 0;
   String? _liveError;
 
-  @override
-  void initState() {
-    super.initState();
-    _player = Player();
-    _videoController = VideoController(_player);
-    _player.stream.error.listen((err) {
+  void _ensurePlayer() {
+    if (_player != null) return;
+    final isAndroid = !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+    final player = Player(
+      configuration: const PlayerConfiguration(
+        logLevel: MPVLogLevel.error,
+      ),
+    );
+    final controller = VideoController(
+      player,
+      configuration: VideoControllerConfiguration(
+        enableHardwareAcceleration: !isAndroid,
+        hwdec: isAndroid ? 'no' : null,
+      ),
+    );
+    _errorSub = player.stream.error.listen((err) {
       if (mounted && err.isNotEmpty) {
         setState(() => _liveError = err);
       }
     });
+    _player = player;
+    _videoController = controller;
   }
 
   Future<void> _playChannel(LiveChannel channel, {int streamIndex = 0}) async {
     if (channel.urls.isEmpty) return;
+    _ensurePlayer();
     final idx = streamIndex.clamp(0, channel.urls.length - 1);
     setState(() {
       _activeChannel = channel;
       _streamIndex = idx;
       _liveError = null;
     });
-    await _player.open(
+    await _videoController!.platform.future;
+    if (!mounted) return;
+    await _player!.open(
       Media(
         channel.urls[idx],
         httpHeaders: const {'User-Agent': 'okhttp/4.12.0 CineVault/1.0'},
@@ -59,7 +77,8 @@ class _LiveScreenState extends State<LiveScreen> {
 
   @override
   void dispose() {
-    _player.dispose();
+    _errorSub?.cancel();
+    _player?.dispose();
     super.dispose();
   }
 
@@ -304,9 +323,9 @@ class _LiveScreenState extends State<LiveScreen> {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  if (ch != null)
+                  if (ch != null && _videoController != null)
                     Video(
-                      controller: _videoController,
+                      controller: _videoController!,
                       controls: AdaptiveVideoControls,
                     )
                   else

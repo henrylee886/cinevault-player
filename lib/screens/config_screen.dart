@@ -39,10 +39,17 @@ class _ConfigScreenState extends State<ConfigScreen> {
       return;
     }
 
+    // If user pasted a single http(s) URL into the raw text box, treat it as a remote URL.
+    final isSingleUrlInPaste = _pasteMode &&
+        !raw.contains('\n') &&
+        (raw.startsWith('http://') || raw.startsWith('https://'));
+
     await widget.controller.addAndActivateProfile(
-      name: name.isEmpty ? (_pasteMode ? '本地粘贴配置' : '远程多仓配置') : name,
-      url: _pasteMode ? '' : url,
-      inlineContent: _pasteMode ? raw : null,
+      name: name.isEmpty
+          ? ((_pasteMode && !isSingleUrlInPaste) ? '本地粘贴配置' : '远程多仓配置')
+          : name,
+      url: isSingleUrlInPaste ? raw : (_pasteMode ? '' : url),
+      inlineContent: (_pasteMode && !isSingleUrlInPaste) ? raw : null,
     );
 
     if (!mounted) return;
