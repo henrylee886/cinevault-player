@@ -57,6 +57,10 @@ class AppController extends ChangeNotifier {
   Map<String, List<VodItem>> searchResults = {};
   List<String> searchHistory = [];
   String lastSearchKeyword = '';
+  int searchCompletedSites = 0;
+  int searchTotalSites = 0;
+  final Set<String> excludedSearchSiteKeys = {};
+  int _searchToken = 0;
 
   // User library
   List<WatchHistoryEntry> history = [];
@@ -404,13 +408,34 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  void toggleSearchSiteExclusion(String siteKey) {
+    if (excludedSearchSiteKeys.contains(siteKey)) {
+      excludedSearchSiteKeys.remove(siteKey);
+    } else {
+      excludedSearchSiteKeys.add(siteKey);
+    }
+    notifyListeners();
+  }
+
   Future<void> search(String keyword) async {
     final q = keyword.trim();
     if (q.isEmpty) return;
 
+    final token = ++_searchToken;
     lastSearchKeyword = q;
     searching = true;
     searchResults = {};
+    searchCompletedSites = 0;
+
+    final allSites = activeRepo?.sites ?? [];
+    final targetSites = allSites
+        .where((s) =>
+            s.searchable &&
+            s.isNativeSupported &&
+            !excludedSearchSiteKeys.contains(s.key))
+        .toList();
+    searchTotalSites = targetSites.length;
+
     if (!searchHistory.contains(q)) {
       searchHistory = [q, ...searchHistory].take(20).toList();
       await storage.saveSearchHistory(searchHistory);
@@ -418,11 +443,28 @@ class AppController extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final sites = activeRepo?.sites ?? [];
-      searchResults = await vodService.searchAcrossSites(sites, q);
+      await vodService.searchAcrossSitesStream(
+        targetSites,
+        q,
+        isCancelled: () => token != _searchToken,
+        onSiteCompleted: (site, items, completed, total) {
+          if (token != _searchToken) return;
+          searchCompletedSites = completed;
+          searchTotalSites = total;
+          if (items.isNotEmpty) {
+            searchResults = {
+              ...searchResults,
+              site.name: items,
+            };
+          }
+          notifyListeners();
+        },
+      );
     } finally {
-      searching = false;
-      notifyListeners();
+      if (token == _searchToken) {
+        searching = false;
+        notifyListeners();
+      }
     }
   }
 

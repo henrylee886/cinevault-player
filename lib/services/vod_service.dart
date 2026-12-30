@@ -196,7 +196,16 @@ class VodService {
     }
 
     final text = await fetchText(_appendQuery(site.api, {'ac': 'detail', 'wd': q}));
-    return _parseCmsJson(text, site).items;
+    final detailItems = _parseCmsJson(text, site).items;
+    if (detailItems.isNotEmpty) return detailItems;
+
+    // Fallback: some MacCMS endpoints only return search results on ac=list
+    try {
+      final listText = await fetchText(_appendQuery(site.api, {'ac': 'list', 'wd': q}));
+      return _parseCmsJson(listText, site).items;
+    } catch (_) {
+      return detailItems;
+    }
   }
 
   /// Concurrent aggregate search across all searchable native sites in the current repo.
@@ -204,21 +213,59 @@ class VodService {
     List<SiteSource> sites,
     String keyword,
   ) async {
-    final searchable = sites.where((s) => s.searchable && s.isNativeSupported).toList();
-    final futures = searchable.map((site) async {
-      try {
-        final items = await searchSite(site, keyword);
-        return MapEntry(site.name, items);
-      } catch (_) {
-        return MapEntry(site.name, const <VodItem>[]);
-      }
-    });
+    final results = <String, List<VodItem>>{};
+    await searchAcrossSitesStream(
+      sites,
+      keyword,
+      onSiteCompleted: (site, items, completed, total) {
+        if (items.isNotEmpty) {
+          results[site.name] = items;
+        }
+      },
+    );
+    return results;
+  }
 
-    final entries = await Future.wait(futures);
-    return {
-      for (final e in entries)
-        if (e.value.isNotEmpty) e.key: e.value,
-    };
+  /// Streams results incrementally as each site responds (with bounded concurrency)
+  /// so the UI can show `搜索(done/total)` and populate results immediately.
+  Future<void> searchAcrossSitesStream(
+    List<SiteSource> sites,
+    String keyword, {
+    required void Function(
+      SiteSource site,
+      List<VodItem> items,
+      int completed,
+      int total,
+    ) onSiteCompleted,
+    bool Function()? isCancelled,
+    int maxConcurrency = 6,
+  }) async {
+    final searchable = sites.where((s) => s.searchable && s.isNativeSupported).toList();
+    final total = searchable.length;
+    if (total == 0) return;
+
+    int nextIndex = 0;
+    int completed = 0;
+
+    Future<void> worker() async {
+      while (true) {
+        if (isCancelled?.call() == true) return;
+        if (nextIndex >= total) return;
+        final site = searchable[nextIndex++];
+        List<VodItem> items = const [];
+        try {
+          items = await searchSite(site, keyword);
+        } catch (_) {
+          items = const [];
+        }
+        if (isCancelled?.call() == true) return;
+        completed++;
+        onSiteCompleted(site, items, completed, total);
+      }
+    }
+
+    final workerCount = total < maxConcurrency ? total : maxConcurrency;
+    await Future.wait(List.generate(workerCount, (_) => worker()));
   }
 
   VodPageResult _parseCmsJson(String raw, SiteSource site) {
