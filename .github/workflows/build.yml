@@ -24,13 +24,16 @@ jobs:
       - run: flutter --version
       - run: flutter pub get
       - run: flutter test
-      - run: flutter build apk --release
-      - name: Copy APK
-        run: cp build/app/outputs/flutter-apk/app-release.apk cinevault-android.apk
+      - run: flutter build apk --release --split-per-abi
+      - name: Prepare split APKs
+        run: |
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk cinevault-android-arm64.apk
+          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk cinevault-android-armv7.apk
+          ls -lh cinevault-android-*.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: cinevault-android-apk
-          path: cinevault-android.apk
+          name: cinevault-android-apks
+          path: cinevault-android-*.apk
 
   build-windows:
     runs-on: windows-latest
@@ -64,8 +67,11 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="v1.0.${{ github.run_number }}"
-          gh release create "$TAG" dist/cinevault-android.apk dist/cinevault-windows-x64.zip \
+          gh release create "$TAG" \
+            dist/cinevault-android-arm64.apk \
+            dist/cinevault-android-armv7.apk \
+            dist/cinevault-windows-x64.zip \
             --repo "${{ github.repository }}" \
-            --title "影仓播放器 CineVault $TAG" \
-            --notes "自动构建产物：Android 安装包 (cinevault-android.apk) 与 Windows 桌面版 (cinevault-windows-x64.zip)。" \
+            --title "影仓播放器 CineVault $TAG (精简分包版)" \
+            --notes "精简分包构建：主流安卓手机请下载 cinevault-android-arm64.apk（体积大幅缩小），老旧 32 位安卓设备可下载 cinevault-android-armv7.apk，Windows 电脑请下载 cinevault-windows-x64.zip。" \
             --latest
