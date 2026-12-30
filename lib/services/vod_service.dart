@@ -1,0 +1,356 @@
+import 'dart:convert';
+import 'package:http/http.dart' as http;
+import 'package:xml/xml.dart';
+import '../models/repo_models.dart';
+import 'config_parser.dart';
+
+class VodPageResult {
+  final List<VodCategory> categories;
+  final List<VodItem> items;
+  final int page;
+  final int pageCount;
+
+  const VodPageResult({
+    this.categories = const [],
+    this.items = const [],
+    this.page = 1,
+    this.pageCount = 1,
+  });
+}
+
+/// Handles HTTP retrieval and parsing for 影视仓/TVBox configs,
+/// MacCMS JSON/XML VOD endpoints, aggregate multi-site search, and live playlists.
+class VodService {
+  static const Map<String, String> defaultHeaders = {
+    'User-Agent': 'okhttp/4.12.0 CineVault/1.0',
+    'Accept': '*/*',
+  };
+
+  final http.Client _client;
+  final Duration timeout;
+
+  VodService({
+    http.Client? client,
+    this.timeout = const Duration(seconds: 12),
+  }) : _client = client ?? http.Client();
+
+  Future<String> fetchText(String url) async {
+    final uri = Uri.parse(url);
+    final response = await _client.get(uri, headers: defaultHeaders).timeout(timeout);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception('请求失败 (HTTP ${response.statusCode}): $url');
+    }
+    return utf8.decode(response.bodyBytes, allowMalformed: true);
+  }
+
+  Future<ParsedConfigPayload> loadRemoteConfig(
+    String url, {
+    String? fallbackName,
+  }) async {
+    final text = await fetchText(url);
+    return ConfigParser.parseAnyConfig(
+      text,
+      sourceUrl: url,
+      fallbackName: fallbackName,
+    );
+  }
+
+  Future<List<LiveGroup>> loadLiveSource(LiveSource source) async {
+    if (source.builtinGroups.isNotEmpty) {
+      return source.builtinGroups;
+    }
+    if (source.url.isEmpty) return const [];
+    final text = await fetchText(source.url);
+    return ConfigParser.parseLiveText(text);
+  }
+
+  /// Fetches categories + first page of VOD items for a site.
+  Future<VodPageResult> fetchHome(SiteSource site) async {
+    if (site.type == -1) {
+      return VodPageResult(
+        categories: site.builtinCategories,
+        items: site.builtinItems,
+        page: 1,
+        pageCount: 1,
+      );
+    }
+
+    if (!site.isNativeSupported || site.api.isEmpty) {
+      return const VodPageResult();
+    }
+
+    if (site.type == 0) {
+      return _fetchXmlList(site, categoryId: null, page: 1);
+    }
+
+    // MacCMS JSON: fetch categories via ac=list and posters via ac=detail
+    final listUrl = _appendQuery(site.api, {'ac': 'list'});
+    final detailUrl = _appendQuery(site.api, {'ac': 'detail', 'pg': '1'});
+
+    final results = await Future.wait([
+      fetchText(listUrl).catchError((_) => ''),
+      fetchText(detailUrl).catchError((_) => ''),
+    ]);
+
+    List<VodCategory> categories = [];
+    if (results[0].isNotEmpty) {
+      final parsed = _parseCmsJson(results[0], site);
+      categories = parsed.categories;
+    }
+
+    if (results[1].isNotEmpty) {
+      final parsed = _parseCmsJson(results[1], site);
+      return VodPageResult(
+        categories: categories.isNotEmpty ? categories : parsed.categories,
+        items: parsed.items,
+        page: parsed.page,
+        pageCount: parsed.pageCount,
+      );
+    }
+
+    if (results[0].isNotEmpty) {
+      return _parseCmsJson(results[0], site);
+    }
+    return const VodPageResult();
+  }
+
+  /// Fetches paginated items for a specific category (or all if categoryId is null/empty).
+  Future<VodPageResult> fetchCategory(
+    SiteSource site, {
+    String? categoryId,
+    int page = 1,
+  }) async {
+    if (site.type == -1) {
+      final filtered = (categoryId == null || categoryId.isEmpty || categoryId == 'all')
+          ? site.builtinItems
+          : site.builtinItems
+              .where((i) => i.typeId == categoryId || i.typeName == categoryId)
+              .toList();
+      return VodPageResult(
+        categories: site.builtinCategories,
+        items: filtered,
+        page: 1,
+        pageCount: 1,
+      );
+    }
+
+    if (!site.isNativeSupported || site.api.isEmpty) {
+      return const VodPageResult();
+    }
+
+    if (site.type == 0) {
+      return _fetchXmlList(site, categoryId: categoryId, page: page);
+    }
+
+    final params = <String, String>{
+      'ac': 'detail',
+      'pg': '$page',
+      if (categoryId != null && categoryId.isNotEmpty && categoryId != 'all')
+        't': categoryId,
+    };
+    final text = await fetchText(_appendQuery(site.api, params));
+    return _parseCmsJson(text, site);
+  }
+
+  /// Fetches full video metadata & play routes if the summary item didn't include routes.
+  Future<VodItem> fetchDetail(SiteSource site, VodItem item) async {
+    if (site.type == -1 || item.hasDirectRoutes || site.api.isEmpty) {
+      return item;
+    }
+
+    if (site.type == 0) {
+      final text = await fetchText(
+        _appendQuery(site.api, {'ac': 'videolist', 'ids': item.id}),
+      );
+      final parsed = _parseCmsXml(text, site);
+      return parsed.items.isNotEmpty ? parsed.items.first : item;
+    }
+
+    final text = await fetchText(
+      _appendQuery(site.api, {'ac': 'detail', 'ids': item.id}),
+    );
+    final parsed = _parseCmsJson(text, site);
+    return parsed.items.isNotEmpty ? parsed.items.first : item;
+  }
+
+  /// Searches a single site.
+  Future<List<VodItem>> searchSite(SiteSource site, String keyword) async {
+    final q = keyword.trim();
+    if (q.isEmpty || !site.searchable) return const [];
+
+    if (site.type == -1) {
+      final lower = q.toLowerCase();
+      return site.builtinItems.where((item) {
+        return item.title.toLowerCase().contains(lower) ||
+            item.description.toLowerCase().contains(lower) ||
+            item.typeName.toLowerCase().contains(lower) ||
+            item.actor.toLowerCase().contains(lower);
+      }).toList();
+    }
+
+    if (!site.isNativeSupported || site.api.isEmpty) return const [];
+
+    if (site.type == 0) {
+      final text = await fetchText(_appendQuery(site.api, {'ac': 'videolist', 'wd': q}));
+      return _parseCmsXml(text, site).items;
+    }
+
+    final text = await fetchText(_appendQuery(site.api, {'ac': 'detail', 'wd': q}));
+    return _parseCmsJson(text, site).items;
+  }
+
+  /// Concurrent aggregate search across all searchable native sites in the current repo.
+  Future<Map<String, List<VodItem>>> searchAcrossSites(
+    List<SiteSource> sites,
+    String keyword,
+  ) async {
+    final searchable = sites.where((s) => s.searchable && s.isNativeSupported).toList();
+    final futures = searchable.map((site) async {
+      try {
+        final items = await searchSite(site, keyword);
+        return MapEntry(site.name, items);
+      } catch (_) {
+        return MapEntry(site.name, const <VodItem>[]);
+      }
+    });
+
+    final entries = await Future.wait(futures);
+    return {
+      for (final e in entries)
+        if (e.value.isNotEmpty) e.key: e.value,
+    };
+  }
+
+  VodPageResult _parseCmsJson(String raw, SiteSource site) {
+    final decoded = jsonDecode(ConfigParser.stripJsonComments(raw));
+    if (decoded is! Map<String, dynamic>) return const VodPageResult();
+
+    final rawCats = decoded['class'] as List<dynamic>? ?? const [];
+    final categories = rawCats
+        .whereType<Map<String, dynamic>>()
+        .map(VodCategory.fromJson)
+        .where((c) => c.typeId.isNotEmpty)
+        .toList();
+
+    final rawList = decoded['list'] as List<dynamic>? ?? const [];
+    final items = rawList.whereType<Map<String, dynamic>>().map((m) {
+      final playFrom = (m['vod_play_from'] ?? '').toString();
+      final playUrl = (m['vod_play_url'] ?? '').toString();
+      final routes = ConfigParser.parsePlaySources(playFrom, playUrl);
+
+      return VodItem(
+        id: (m['vod_id'] ?? m['id'] ?? '').toString(),
+        siteKey: site.key,
+        siteName: site.name,
+        title: (m['vod_name'] ?? m['name'] ?? '未命名').toString().trim(),
+        poster: (m['vod_pic'] ?? m['pic'] ?? '').toString().trim(),
+        remarks: (m['vod_remarks'] ?? m['note'] ?? '').toString().trim(),
+        year: (m['vod_year'] ?? m['year'] ?? '').toString().trim(),
+        area: (m['vod_area'] ?? m['area'] ?? '').toString().trim(),
+        typeName: (m['type_name'] ?? '').toString().trim(),
+        typeId: (m['type_id'] ?? '').toString().trim(),
+        actor: (m['vod_actor'] ?? '').toString().trim(),
+        director: (m['vod_director'] ?? '').toString().trim(),
+        description: _stripHtml((m['vod_content'] ?? m['vod_blurb'] ?? '').toString()),
+        routes: routes,
+      );
+    }).toList();
+
+    final page = int.tryParse('${decoded['page'] ?? 1}') ?? 1;
+    final pageCount = int.tryParse('${decoded['pagecount'] ?? 1}') ?? 1;
+
+    return VodPageResult(
+      categories: categories,
+      items: items,
+      page: page,
+      pageCount: pageCount,
+    );
+  }
+
+  Future<VodPageResult> _fetchXmlList(
+    SiteSource site, {
+    String? categoryId,
+    int page = 1,
+  }) async {
+    final params = <String, String>{
+      'ac': 'videolist',
+      'pg': '$page',
+      if (categoryId != null && categoryId.isNotEmpty && categoryId != 'all')
+        't': categoryId,
+    };
+    final text = await fetchText(_appendQuery(site.api, params));
+    return _parseCmsXml(text, site);
+  }
+
+  VodPageResult _parseCmsXml(String raw, SiteSource site) {
+    final doc = XmlDocument.parse(raw);
+    final categories = doc.findAllElements('ty').map((el) {
+      return VodCategory(
+        typeId: el.getAttribute('id') ?? '',
+        typeName: el.innerText.trim(),
+      );
+    }).where((c) => c.typeId.isNotEmpty).toList();
+
+    final listEl = doc.findAllElements('list').firstOrNull;
+    final page = int.tryParse(listEl?.getAttribute('page') ?? '1') ?? 1;
+    final pageCount = int.tryParse(listEl?.getAttribute('pagecount') ?? '1') ?? 1;
+
+    final items = doc.findAllElements('video').map((v) {
+      String field(String tag) => v.findElements(tag).firstOrNull?.innerText.trim() ?? '';
+      final ddElements = v.findAllElements('dd');
+      final fromList = <String>[];
+      final urlList = <String>[];
+      for (final dd in ddElements) {
+        fromList.add(dd.getAttribute('flag') ?? '默认线路');
+        urlList.add(dd.innerText.trim());
+      }
+      final routes = ConfigParser.parsePlaySources(
+        fromList.join(r'$$$'),
+        urlList.join(r'$$$'),
+      );
+
+      return VodItem(
+        id: field('id'),
+        siteKey: site.key,
+        siteName: site.name,
+        title: field('name'),
+        poster: field('pic'),
+        remarks: field('note'),
+        year: field('year'),
+        area: field('area'),
+        typeName: field('type'),
+        typeId: field('tid'),
+        actor: field('actor'),
+        director: field('director'),
+        description: _stripHtml(field('des')),
+        routes: routes,
+      );
+    }).toList();
+
+    return VodPageResult(
+      categories: categories,
+      items: items,
+      page: page,
+      pageCount: pageCount,
+    );
+  }
+
+  String _appendQuery(String baseUrl, Map<String, String> params) {
+    final uri = Uri.parse(baseUrl);
+    final merged = Map<String, String>.from(uri.queryParameters)..addAll(params);
+    return uri.replace(queryParameters: merged).toString();
+  }
+
+  String _stripHtml(String input) {
+    return input
+        .replaceAll(RegExp(r'<[^>]*>'), '')
+        .replaceAll('&nbsp;', ' ')
+        .replaceAll('&amp;', '&')
+        .replaceAll('&quot;', '"')
+        .trim();
+  }
+
+  void dispose() {
+    _client.close();
+  }
+}

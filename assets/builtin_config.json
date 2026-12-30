@@ -1,0 +1,217 @@
+{
+  "name": "内置影仓 · 开源演示仓库",
+  "sites": [
+    {
+      "key": "open_cinema",
+      "name": "开源影院 (内置片库)",
+      "type": -1,
+      "api": "",
+      "searchable": 1,
+      "quickSearch": 1,
+      "categories": [
+        { "type_id": "animation", "type_name": "动画电影" },
+        { "type_id": "scifi", "type_name": "科幻短片" },
+        { "type_id": "hls_demo", "type_name": "HLS 超清测试" }
+      ],
+      "items": [
+        {
+          "id": "bbb_2008",
+          "title": "大雄兔 (Big Buck Bunny)",
+          "poster": "https://upload.wikimedia.org/wikipedia/commons/thumb/c/c5/Big_buck_bunny_poster_big.jpg/440px-Big_buck_bunny_poster_big.jpg",
+          "remarks": "1080P · 开源电影",
+          "year": "2008",
+          "area": "荷兰 · Blender",
+          "typeId": "animation",
+          "typeName": "动画电影",
+          "director": "Sacha Goedegebure",
+          "actor": "Blender Foundation",
+          "description": "Blender 基金会推出的经典开源 3D 动画电影，讲述了一只性格温和的大兔子如何反击三只爱搞恶作剧的小动物。支持多线路切换与断点续播测试。",
+          "routes": [
+            {
+              "name": "MP4 高清线路",
+              "episodes": [
+                {
+                  "title": "正片 1080P",
+                  "url": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4"
+                }
+              ]
+            },
+            {
+              "name": "HLS 自适应流",
+              "episodes": [
+                {
+                  "title": "M3U8 流媒体",
+                  "url": "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "sintel_2010",
+          "title": "辛特尔 (Sintel)",
+          "poster": "https://upload.wikimedia.org/wikipedia/commons/thumb/8/8f/Sintel_poster.jpg/440px-Sintel_poster.jpg",
+          "remarks": "HD · 奇幻动画",
+          "year": "2010",
+          "area": "荷兰 · Blender",
+          "typeId": "animation",
+          "typeName": "动画电影",
+          "director": "Colin Levy",
+          "actor": "Halina Reijn, Thom Hoffman",
+          "description": "少女辛特尔为了寻找与自己失散的小龙 Scales 踏上危险的奇幻旅途。Blender 基金会开源奇幻动画代表作。",
+          "routes": [
+            {
+              "name": "MP4 主线路",
+              "episodes": [
+                {
+                  "title": "正片 HD",
+                  "url": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/Sintel.mp4"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "tos_2012",
+          "title": "钢铁之泪 (Tears of Steel)",
+          "poster": "https://upload.wikimedia.org/wikipedia/commons/thumb/b/bb/Tears_of_Steel_poster.jpg/440px-Tears_of_Steel_poster.jpg",
+          "remarks": "HD · 科幻实拍",
+          "year": "2012",
+          "area": "荷兰 · Blender",
+          "typeId": "scifi",
+          "typeName": "科幻短片",
+          "director": "Ian Hubert",
+          "actor": "Derek de Lint, Sergio Hasselbaink",
+          "description": "在未来的阿姆斯特丹，一群科学家与战士聚集在古老教堂中，试图通过时间记忆重现阻止毁灭世界的机械危机。",
+          "routes": [
+            {
+              "name": "MP4 高清线路",
+              "episodes": [
+                {
+                  "title": "完整版",
+                  "url": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/TearsOfSteel.mp4"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "elephants_2006",
+          "title": "大象之梦 (Elephants Dream)",
+          "poster": "https://upload.wikimedia.org/wikipedia/commons/thumb/0/0c/Elephants_Dream_s5_proog.jpg/440px-Elephants_Dream_s5_proog.jpg",
+          "remarks": "HD · 赛博奇幻",
+          "year": "2006",
+          "area": "荷兰 · Orange",
+          "typeId": "scifi",
+          "typeName": "科幻短片",
+          "director": "Bassam Kurdali",
+          "actor": "Tygo Gernandt, Cas Jansen",
+          "description": "世界上第一部完全使用开源软件制作的 3D 动画短片，探讨两个角色在无尽机械世界中的截然不同视角。",
+          "routes": [
+            {
+              "name": "MP4 高清线路",
+              "episodes": [
+                {
+                  "title": "正片 HD",
+                  "url": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ElephantsDream.mp4"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "hls_bipbop",
+          "title": "Apple HLS 自适应流测试片",
+          "poster": "",
+          "remarks": "M3U8 · 多码率",
+          "year": "2024",
+          "area": "公开测试源",
+          "typeId": "hls_demo",
+          "typeName": "HLS 超清测试",
+          "director": "Apple Developer",
+          "actor": "HLS / TS / fMP4",
+          "description": "用于验证播放器对标准 HLS (.m3u8) 多码率自适应切换、音视频同步及快进缓冲表现的公开测试流。",
+          "routes": [
+            {
+              "name": "Apple 官方测试流",
+              "episodes": [
+                {
+                  "title": "16:9 高级流",
+                  "url": "https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/master.m3u8"
+                },
+                {
+                  "title": "经典测试流",
+                  "url": "https://devstreaming-cdn.apple.com/videos/streaming/examples/bipbop_16x9/bipbop_16x9_variant.m3u8"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "subaru_sample",
+          "title": "公路纪实短片合集",
+          "poster": "",
+          "remarks": "多集连播测试",
+          "year": "2023",
+          "area": "公开测试源",
+          "typeId": "hls_demo",
+          "typeName": "HLS 超清测试",
+          "director": "Google Sample Media",
+          "actor": "多集连播验证",
+          "description": "包含多集公开短片，可用于测试自动连播下一集、选集切换、倍速放映及断点续播功能。",
+          "routes": [
+            {
+              "name": "直链连播源",
+              "episodes": [
+                {
+                  "title": "第 1 集 · 山路驰骋",
+                  "url": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/SubaruOutbackOnStreetAndDirt.mp4"
+                },
+                {
+                  "title": "第 2 集 · 极速启航",
+                  "url": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4"
+                },
+                {
+                  "title": "第 3 集 · 远行之旅",
+                  "url": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "lives": [
+    {
+      "name": "内置公开测试直播源",
+      "groups": [
+        {
+          "name": "HLS 测试频道",
+          "channels": [
+            {
+              "name": "Mux 开源动画直播测试",
+              "urls": [
+                "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8"
+              ]
+            },
+            {
+              "name": "Apple 16:9 校准流",
+              "urls": [
+                "https://devstreaming-cdn.apple.com/videos/streaming/examples/bipbop_16x9/bipbop_16x9_variant.m3u8",
+                "https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/master.m3u8"
+              ]
+            },
+            {
+              "name": "Blender 开源影院轮播",
+              "urls": [
+                "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4",
+                "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/Sintel.mp4"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
