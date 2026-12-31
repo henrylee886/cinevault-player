@@ -83,6 +83,11 @@ class VodService {
       return _fetchXmlList(site, categoryId: null, page: 1);
     }
 
+    if (site.type == 4) {
+      final text = await fetchText(site.api);
+      return _parseAuto(text, site);
+    }
+
     // MacCMS JSON: fetch categories via ac=list and posters via ac=detail
     final listUrl = _appendQuery(site.api, {'ac': 'list'});
     final detailUrl = _appendQuery(site.api, {'ac': 'detail', 'pg': '1'});
@@ -92,26 +97,48 @@ class VodService {
       fetchText(detailUrl).catchError((_) => ''),
     ]);
 
-    List<VodCategory> categories = [];
+    VodPageResult listParsed = const VodPageResult();
     if (results[0].isNotEmpty) {
-      final parsed = _parseCmsJson(results[0], site);
-      categories = parsed.categories;
+      try {
+        listParsed = _parseAuto(results[0], site);
+      } catch (_) {}
     }
 
     if (results[1].isNotEmpty) {
-      final parsed = _parseCmsJson(results[1], site);
-      return VodPageResult(
-        categories: categories.isNotEmpty ? categories : parsed.categories,
-        items: parsed.items,
-        page: parsed.page,
-        pageCount: parsed.pageCount,
-      );
+      try {
+        final detailParsed = _parseAuto(results[1], site);
+        if (detailParsed.items.isNotEmpty) {
+          return VodPageResult(
+            categories: listParsed.categories.isNotEmpty
+                ? listParsed.categories
+                : detailParsed.categories,
+            items: detailParsed.items,
+            page: detailParsed.page,
+            pageCount: detailParsed.pageCount,
+          );
+        }
+      } catch (_) {}
     }
 
-    if (results[0].isNotEmpty) {
-      return _parseCmsJson(results[0], site);
-    }
-    return const VodPageResult();
+    // Fallback to ac=videolist (used by many MacCMS v8/v10 endpoints)
+    try {
+      final vlText = await fetchText(
+        _appendQuery(site.api, {'ac': 'videolist', 'pg': '1'}),
+      );
+      final vlParsed = _parseAuto(vlText, site);
+      if (vlParsed.items.isNotEmpty) {
+        return VodPageResult(
+          categories: listParsed.categories.isNotEmpty
+              ? listParsed.categories
+              : vlParsed.categories,
+          items: vlParsed.items,
+          page: vlParsed.page,
+          pageCount: vlParsed.pageCount,
+        );
+      }
+    } catch (_) {}
+
+    return listParsed;
   }
 
   /// Fetches paginated items for a specific category (or all if categoryId is null/empty).
@@ -142,6 +169,16 @@ class VodService {
       return _fetchXmlList(site, categoryId: categoryId, page: page);
     }
 
+    if (site.type == 4) {
+      final params = <String, String>{
+        'pg': '$page',
+        if (categoryId != null && categoryId.isNotEmpty && categoryId != 'all')
+          't': categoryId,
+      };
+      final text = await fetchText(_appendQuery(site.api, params));
+      return _parseAuto(text, site);
+    }
+
     final params = <String, String>{
       'ac': 'detail',
       'pg': '$page',
@@ -149,7 +186,18 @@ class VodService {
         't': categoryId,
     };
     final text = await fetchText(_appendQuery(site.api, params));
-    return _parseCmsJson(text, site);
+    final parsed = _parseAuto(text, site);
+    if (parsed.items.isNotEmpty) return parsed;
+
+    // Fallback to ac=videolist
+    try {
+      final vlText = await fetchText(
+        _appendQuery(site.api, {...params, 'ac': 'videolist'}),
+      );
+      return _parseAuto(vlText, site);
+    } catch (_) {
+      return parsed;
+    }
   }
 
   /// Fetches full video metadata & play routes if the summary item didn't include routes.
@@ -162,15 +210,31 @@ class VodService {
       final text = await fetchText(
         _appendQuery(site.api, {'ac': 'videolist', 'ids': item.id}),
       );
-      final parsed = _parseCmsXml(text, site);
+      final parsed = _parseAuto(text, site);
+      return parsed.items.isNotEmpty ? parsed.items.first : item;
+    }
+
+    if (site.type == 4) {
+      final text = await fetchText(_appendQuery(site.api, {'ids': item.id}));
+      final parsed = _parseAuto(text, site);
       return parsed.items.isNotEmpty ? parsed.items.first : item;
     }
 
     final text = await fetchText(
       _appendQuery(site.api, {'ac': 'detail', 'ids': item.id}),
     );
-    final parsed = _parseCmsJson(text, site);
-    return parsed.items.isNotEmpty ? parsed.items.first : item;
+    final parsed = _parseAuto(text, site);
+    if (parsed.items.isNotEmpty) return parsed.items.first;
+
+    try {
+      final vlText = await fetchText(
+        _appendQuery(site.api, {'ac': 'videolist', 'ids': item.id}),
+      );
+      final vlParsed = _parseAuto(vlText, site);
+      return vlParsed.items.isNotEmpty ? vlParsed.items.first : item;
+    } catch (_) {
+      return item;
+    }
   }
 
   /// Searches a single site.
@@ -192,20 +256,33 @@ class VodService {
 
     if (site.type == 0) {
       final text = await fetchText(_appendQuery(site.api, {'ac': 'videolist', 'wd': q}));
-      return _parseCmsXml(text, site).items;
+      return _parseAuto(text, site).items;
+    }
+
+    if (site.type == 4) {
+      final text = await fetchText(_appendQuery(site.api, {'wd': q}));
+      return _parseAuto(text, site).items;
     }
 
     final text = await fetchText(_appendQuery(site.api, {'ac': 'detail', 'wd': q}));
-    final detailItems = _parseCmsJson(text, site).items;
+    final detailItems = _parseAuto(text, site).items;
     if (detailItems.isNotEmpty) return detailItems;
 
     // Fallback: some MacCMS endpoints only return search results on ac=list
     try {
       final listText = await fetchText(_appendQuery(site.api, {'ac': 'list', 'wd': q}));
-      return _parseCmsJson(listText, site).items;
+      return _parseAuto(listText, site).items;
     } catch (_) {
       return detailItems;
     }
+  }
+
+  VodPageResult _parseAuto(String raw, SiteSource site) {
+    final trimmed = raw.replaceFirst('\uFEFF', '').trim();
+    if (trimmed.startsWith('<')) {
+      return _parseCmsXml(trimmed, site);
+    }
+    return _parseCmsJson(trimmed, site);
   }
 
   /// Concurrent aggregate search across all searchable native sites in the current repo.

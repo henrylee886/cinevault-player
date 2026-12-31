@@ -127,4 +127,20 @@ https://stream.test/movie.m3u8
       expect(UpdateService.compareVersions('v1.1.0', '1.0.99'), greaterThan(0));
     });
   });
+
+  group('ConfigParser edge cases', () {
+    test('sanitizes raw tab/control chars inside JSON strings and supports type=4', () {
+      const raw = '{\n'
+          '  "sites": [\n'
+          '    { "key": "t4", "name": "T4\t远程站", "type": 4, "api": "https://t4.test/vod" }\n'
+          '  ]\n'
+          '}';
+      final payload = ConfigParser.parseAnyConfig(raw);
+      expect(payload.kind, ConfigKind.singleRepo);
+      final site = payload.singleRepo!.sites.single;
+      expect(site.type, 4);
+      expect(site.isNativeSupported, isTrue);
+      expect(site.typeLabel, 'T4 远程接口');
+    });
+  });
 }

@@ -35,6 +35,20 @@ class ConfigParser {
       }
 
       if (inString) {
+        final code = ch.codeUnitAt(0);
+        if (code < 0x20) {
+          if (ch == '\t') {
+            out.write(r'\t');
+          } else if (ch == '\n') {
+            out.write(r'\n');
+          } else if (ch == '\r') {
+            out.write(r'\r');
+          } else {
+            out.write(' ');
+          }
+          escaped = false;
+          continue;
+        }
         out.write(ch);
         if (escaped) {
           escaped = false;

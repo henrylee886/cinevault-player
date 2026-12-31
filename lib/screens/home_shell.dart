@@ -33,11 +33,16 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   void _showSitePicker() {
-    final sites = widget.controller.activeRepo?.sites ?? const <SiteSource>[];
-    if (sites.isEmpty) {
+    final rawSites = widget.controller.activeRepo?.sites ?? const <SiteSource>[];
+    if (rawSites.isEmpty) {
       setState(() => _tabIndex = 4);
       return;
     }
+
+    // Pin directly playable sites (type -1/0/1/4) to the top; group JAR/Spider sites below.
+    final supported = rawSites.where((s) => s.isNativeSupported).toList();
+    final unsupported = rawSites.where((s) => !s.isNativeSupported).toList();
+    final sites = [...supported, ...unsupported];
 
     showModalBottomSheet<void>(
       context: context,
@@ -50,11 +55,11 @@ class _HomeShellState extends State<HomeShell> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Padding(
-                padding: EdgeInsets.all(14),
+              Padding(
+                padding: const EdgeInsets.all(14),
                 child: Text(
-                  '切换片源站点',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                  '切换片源站点（可直接播放 ${supported.length} / 共 ${sites.length}）',
+                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
                 ),
               ),
               const Divider(height: 1),
@@ -68,20 +73,35 @@ class _HomeShellState extends State<HomeShell> {
                     return ListTile(
                       leading: Icon(
                         site.isNativeSupported
-                            ? Icons.movie_creation_outlined
-                            : Icons.extension_outlined,
-                        color: active ? AppTheme.accent : AppTheme.textSecondary,
+                            ? Icons.play_circle_outline_rounded
+                            : Icons.extension_off_outlined,
+                        color: active
+                            ? AppTheme.accent
+                            : (site.isNativeSupported
+                                ? const Color(0xFF4ADE80)
+                                : AppTheme.textSecondary),
                       ),
                       title: Text(
                         site.name,
                         style: TextStyle(
-                          color: active ? AppTheme.accent : AppTheme.textPrimary,
+                          color: active
+                              ? AppTheme.accent
+                              : (site.isNativeSupported
+                                  ? AppTheme.textPrimary
+                                  : AppTheme.textSecondary),
                           fontWeight: active ? FontWeight.w700 : FontWeight.w400,
                         ),
                       ),
                       subtitle: Text(
-                        site.typeLabel,
-                        style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                        site.isNativeSupported
+                            ? '${site.typeLabel} · 可直接播放'
+                            : '${site.typeLabel} · 需安卓 JAR 插件（暂不支持）',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: site.isNativeSupported
+                              ? const Color(0xFF4ADE80)
+                              : AppTheme.textSecondary,
+                        ),
                       ),
                       trailing: active
                           ? const Icon(Icons.check_circle_rounded, color: AppTheme.accent)

@@ -256,7 +256,7 @@ class SiteSource {
     this.builtinItems = const [],
   });
 
-  bool get isNativeSupported => type == -1 || type == 0 || type == 1;
+  bool get isNativeSupported => type == -1 || type == 0 || type == 1 || type == 4;
 
   String get typeLabel {
     switch (type) {
@@ -268,6 +268,8 @@ class SiteSource {
         return 'JSON 采集源';
       case 3:
         return 'Spider 扩展源';
+      case 4:
+        return 'T4 远程接口';
       default:
         return '类型 $type';
     }
