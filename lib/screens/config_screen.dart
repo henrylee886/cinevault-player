@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import '../services/update_service.dart';
 import '../state/app_controller.dart';
 import '../theme/app_theme.dart';
 
@@ -15,7 +16,120 @@ class _ConfigScreenState extends State<ConfigScreen> {
   final TextEditingController _nameController = TextEditingController();
   final TextEditingController _urlController = TextEditingController();
   final TextEditingController _jsonController = TextEditingController();
+  final UpdateService _updateService = UpdateService();
   bool _pasteMode = false;
+
+  String _currentVersion = '...';
+  bool _checkingUpdate = false;
+  bool _downloadingUpdate = false;
+  UpdateCheckResult? _updateResult;
+  String? _updateError;
+  int _downloadedBytes = 0;
+  int _totalBytes = 0;
+  String? _downloadedFilePath;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCurrentVersion();
+  }
+
+  Future<void> _loadCurrentVersion() async {
+    final ver = await _updateService.getCurrentVersion();
+    if (mounted) {
+      setState(() => _currentVersion = ver);
+    }
+  }
+
+  Future<void> _checkForUpdates() async {
+    setState(() {
+      _checkingUpdate = true;
+      _updateError = null;
+    });
+    try {
+      final result = await _updateService.checkForUpdate();
+      if (!mounted) return;
+      setState(() {
+        _currentVersion = result.currentVersion;
+        _updateResult = result;
+        _downloadedFilePath = null;
+      });
+      if (!result.hasUpdate) {
+        _showToast('当前已是最新版本 (v${result.currentVersion})');
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _updateError = e.toString());
+    } finally {
+      if (mounted) setState(() => _checkingUpdate = false);
+    }
+  }
+
+  Future<void> _downloadAndInstallUpdate() async {
+    final latest = _updateResult?.latest;
+    if (latest == null) return;
+
+    // If already downloaded (e.g. returning after granting install permission), install right away.
+    if (_downloadedFilePath != null) {
+      await _triggerInstall(_downloadedFilePath!);
+      return;
+    }
+
+    setState(() {
+      _downloadingUpdate = true;
+      _updateError = null;
+      _downloadedBytes = 0;
+      _totalBytes = latest.assetSize;
+    });
+
+    try {
+      final filePath = await _updateService.downloadAsset(
+        latest,
+        onProgress: (received, total) {
+          if (!mounted) return;
+          setState(() {
+            _downloadedBytes = received;
+            if (total > 0) _totalBytes = total;
+          });
+        },
+      );
+      if (!mounted) return;
+      setState(() {
+        _downloadingUpdate = false;
+        _downloadedFilePath = filePath;
+      });
+      await _triggerInstall(filePath);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _downloadingUpdate = false;
+        _updateError = '下载更新失败：$e';
+      });
+    }
+  }
+
+  Future<void> _triggerInstall(String filePath) async {
+    try {
+      final outcome = await _updateService.installDownloadedFile(filePath);
+      if (!mounted) return;
+      switch (outcome) {
+        case InstallOutcome.launched:
+          _showToast('已拉起系统安装界面，请确认覆盖安装');
+          break;
+        case InstallOutcome.needPermission:
+          _showToast('请在系统设置中开启「允许安装未知应用」，返回后再点一次「立即安装」');
+          break;
+        case InstallOutcome.windowsRestarting:
+          _showToast('正在解压更新并自动重启...');
+          break;
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _updateError = '启动安装失败：$e');
+    }
+  }
+
+  String _formatMb(int bytes) => (bytes / (1024 * 1024)).toStringAsFixed(1);
 
   @override
   void dispose() {
@@ -300,7 +414,171 @@ class _ConfigScreenState extends State<ConfigScreen> {
             ],
           ),
         ),
+        const SizedBox(height: 14),
+        _buildUpdateCard(),
       ],
+    );
+  }
+
+  Widget _buildUpdateCard() {
+    final result = _updateResult;
+    final hasUpdate = result?.hasUpdate == true;
+    final progress = _totalBytes > 0
+        ? (_downloadedBytes / _totalBytes).clamp(0.0, 1.0)
+        : null;
+
+    return _SectionCard(
+      title: '应用版本与在线更新',
+      subtitle: '当前版本：v$_currentVersion · 自动检测 GitHub Releases 最新安装包',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: (_checkingUpdate || _downloadingUpdate)
+                      ? null
+                      : _checkForUpdates,
+                  style: OutlinedButton.styleFrom(
+                    side: const BorderSide(color: AppTheme.border),
+                    foregroundColor: AppTheme.textPrimary,
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                  ),
+                  icon: _checkingUpdate
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: AppTheme.accent,
+                          ),
+                        )
+                      : const Icon(Icons.system_update_rounded, size: 18),
+                  label: Text(_checkingUpdate ? '正在检查...' : '检查版本更新'),
+                ),
+              ),
+            ],
+          ),
+          if (_updateError != null) ...[
+            const SizedBox(height: 10),
+            Text(
+              _updateError!,
+              style: const TextStyle(fontSize: 12, color: AppTheme.liveRed),
+            ),
+          ],
+          if (result != null && !hasUpdate) ...[
+            const SizedBox(height: 10),
+            Text(
+              '✓ 当前已是最新版本 (v${result.currentVersion})',
+              style: const TextStyle(fontSize: 12, color: Color(0xFF4ADE80)),
+            ),
+          ],
+          if (hasUpdate && result != null) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppTheme.surfaceElevated,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppTheme.accent.withValues(alpha: 0.6)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: AppTheme.accent,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          '发现新版本 ${result.latest.tagName}',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.black,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      if (result.latest.assetSize > 0)
+                        Text(
+                          '${_formatMb(result.latest.assetSize)} MB',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: AppTheme.textSecondary,
+                          ),
+                        ),
+                    ],
+                  ),
+                  if (result.latest.notes.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      result.latest.notes,
+                      maxLines: 4,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppTheme.textSecondary,
+                        height: 1.45,
+                      ),
+                    ),
+                  ],
+                  if (_downloadingUpdate) ...[
+                    const SizedBox(height: 12),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(4),
+                      child: LinearProgressIndicator(
+                        value: progress,
+                        minHeight: 6,
+                        color: AppTheme.accent,
+                        backgroundColor: AppTheme.surface,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      _totalBytes > 0
+                          ? '正在下载 ${_formatMb(_downloadedBytes)} MB / ${_formatMb(_totalBytes)} MB (${((progress ?? 0) * 100).toStringAsFixed(0)}%)'
+                          : '正在下载 ${_formatMb(_downloadedBytes)} MB...',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: AppTheme.accent,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      onPressed: _downloadingUpdate ? null : _downloadAndInstallUpdate,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppTheme.accent,
+                        foregroundColor: Colors.black,
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                      ),
+                      icon: Icon(
+                        _downloadedFilePath != null
+                            ? Icons.install_mobile_rounded
+                            : Icons.download_rounded,
+                        size: 18,
+                      ),
+                      label: Text(
+                        _downloadingUpdate
+                            ? '正在下载更新包...'
+                            : (_downloadedFilePath != null ? '立即安装更新' : '立即下载并自动更新'),
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

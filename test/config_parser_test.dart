@@ -1,5 +1,6 @@
 import 'package:cinevault_player/models/repo_models.dart';
 import 'package:cinevault_player/services/config_parser.dart';
+import 'package:cinevault_player/services/update_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -115,6 +116,15 @@ https://stream.test/movie.m3u8
       expect(payload.liveGroups.first.name, '公开测试');
       expect(payload.liveGroups.first.channels, hasLength(2));
       expect(payload.liveGroups.first.channels.first.urls, hasLength(2));
+    });
+  });
+
+  group('UpdateService', () {
+    test('compares semantic versions with v prefix and build metadata', () {
+      expect(UpdateService.compareVersions('v1.0.6', '1.0.5'), greaterThan(0));
+      expect(UpdateService.compareVersions('1.0.5+5', 'v1.0.5'), 0);
+      expect(UpdateService.compareVersions('1.0.4', 'v1.0.10'), lessThan(0));
+      expect(UpdateService.compareVersions('v1.1.0', '1.0.99'), greaterThan(0));
     });
   });
 }
